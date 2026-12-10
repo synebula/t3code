@@ -43,7 +43,7 @@ import { TestClock } from "effect/testing";
 
 import type * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
 import * as McpProviderSessions from "@t3tools/provider-core/server/McpProviderSessions";
-import { buildRuntimeInstructions } from "@t3tools/provider-core/server/runtimeInstructions";
+import * as RuntimeInstructions from "@t3tools/provider-core/server/runtimeInstructions";
 import { htmlRenderFromToolItem, sentMessageFromToolItem } from "@t3tools/shared/toolOutput";
 import * as IdAllocator from "@t3tools/provider-core/server/IdAllocator";
 import * as ProviderContinuationRequests from "@t3tools/provider-core/server/ProviderContinuationRequests";
@@ -215,18 +215,17 @@ const withInstructions = (
       entry.frame.operation === "mcp.add",
   );
   const at = after < 0 ? first : after + 1;
-  return first < 0
-    ? entries
-    : [
-        ...entries.slice(0, at),
-        out("session.instructions.entry.put", {
-          sessionID: SESSION,
-          key: "t3-code",
-          value: "<any>",
-        }),
+  const entry = { sessionID: SESSION, key: "t3-code" };
+  const sync = RuntimeInstructions.T3_EXTRA_AGENT_PROMPTS_ENABLED
+    ? [
+        out("session.instructions.entry.put", { ...entry, value: "<any>" }),
         reply("session.instructions.entry.put", null),
-        ...entries.slice(at),
+      ]
+    : [
+        out("session.instructions.entry.remove", entry),
+        reply("session.instructions.entry.remove", null),
       ];
+  return first < 0 ? entries : [...entries.slice(0, at), ...sync, ...entries.slice(at)];
 };
 
 const openCode2ReplayRuntimeWithInstructions = (
@@ -3611,7 +3610,10 @@ it.layer(McpProviderSessions.layer)("OpenCode2 adapter", (it) => {
           out("session.instructions.entry.put", {
             sessionID: SESSION,
             key: "t3-code",
-            value: buildRuntimeInstructions({ harness: "OpenCode", model: bigPickle.model }),
+            value: RuntimeInstructions.buildRuntimeInstructions({
+              harness: "OpenCode",
+              model: bigPickle.model,
+            }),
           }),
           reply("session.instructions.entry.put", null),
           ...turn,
@@ -3633,6 +3635,48 @@ it.layer(McpProviderSessions.layer)("OpenCode2 adapter", (it) => {
         assert.equal((yield* Fiber.join(terminal))?.status, "completed");
       }
     }),
+  );
+
+  it.effect.skipIf(RuntimeInstructions.T3_EXTRA_AGENT_PROMPTS_ENABLED)(
+    "clears persisted T3 guidance on resume while still registering MCP",
+    () =>
+      Effect.gen(function* () {
+        const mcpSessions = yield* McpProviderSessions.McpProviderSessions;
+        yield* mcpSessions.set({
+          environmentId: EnvironmentId.make("environment:opencode2-adapter"),
+          threadId,
+          providerSessionId: "mcp:opencode2-adapter",
+          providerInstanceId: instanceId,
+          endpoint: "http://127.0.0.1:3773/mcp",
+          authorizationHeader: "Bearer fixture",
+          browserToolsAvailable: false,
+        });
+        yield* Effect.addFinalizer(() => mcpSessions.clear(threadId));
+        const server = "t3-code-c26f2f1fb6fbbcc2";
+        const { runtime, thread } = yield* resumed([
+          out("mcp.add", {
+            server,
+            "location[directory]": WORK,
+            config: {
+              type: "remote",
+              url: "http://127.0.0.1:3773/mcp",
+              headers: { Authorization: "Bearer fixture" },
+              oauth: false,
+            },
+          }),
+          reply("mcp.add", null),
+          out("session.prompt", { sessionID: SESSION, text: "<any>" }),
+          promptAccepted,
+          event("session.execution.succeeded", { sessionID: SESSION }),
+          out("mcp.remove", { server, "location[directory]": WORK }),
+          reply("mcp.remove", null),
+        ]);
+        const terminal = yield* terminalOf(runtime).pipe(Effect.forkScoped);
+        const turn = yield* runtime.startTurn(turnInput(thread)).pipe(Effect.forkScoped);
+        yield* TestClock.adjust("250 millis");
+        yield* Fiber.join(turn);
+        assert.equal((yield* Fiber.join(terminal))?.status, "completed");
+      }),
   );
 
   const userMcpName = (server: string) => `t3u-c26f2f1f-${server}`;

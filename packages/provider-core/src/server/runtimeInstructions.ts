@@ -2,6 +2,8 @@ import type { AgentFeedbackMode } from "@t3tools/contracts";
 
 import type { ProviderAdapterV2RuntimePolicy } from "./ProviderAdapter.ts";
 
+export const T3_EXTRA_AGENT_PROMPTS_ENABLED = process.env.T3_CODE_EXTRA_INTEGRATIONS === "1";
+
 /** None while agent feedback is off, so users who never opt in pay no context for it. */
 const AGENT_FEEDBACK_INSTRUCTIONS = {
   off: "",
@@ -10,10 +12,12 @@ const AGENT_FEEDBACK_INSTRUCTIONS = {
 } satisfies Record<AgentFeedbackMode, string>;
 
 /** Session-invariant; harnesses with a native system-prompt append can carry it once per session. */
-export const PULL_REQUEST_LINKING_INSTRUCTIONS = `<pull_request_linking>
+export const PULL_REQUEST_LINKING_INSTRUCTIONS = T3_EXTRA_AGENT_PROMPTS_ENABLED
+  ? `<pull_request_linking>
 Link each PR you create, take over, or push to: link_pull_request, or link_pull_requests for several, full URL, every stack layer, as your next call. Host tools don't link for you. If linking fails, say so. Skip PRs you only read or review and PRs named only as background. Call watch_pull_request when asked to monitor or babysit, or when work you were asked to do, such as a merge, still waits on checks or reviews, even after an earlier unwatch. Finish any needed branch update and push first, then watch and end your turn. Otherwise act now or hand back. Delegated children never watch, even if the brief says babysit. After PR work, a child's last line is: PR <full URL>, head <SHA>, checks and reviews <state>. Links and watches persist across pushes. For PR waits, no sleep, loops, gh --watch, Monitor or ScheduleWakeup. Before handback, call unwatch_pull_request on any PR you watch. For PRs and their checks, prefer pull_request_* tools, ci_logs and ci_rerun over forge CLIs; if the user asks for a CLI, use it. pull_request_create links for you.
 If available, call link_issue for each issue you take on or file, even via CLI; skip issues you only read.
-</pull_request_linking>`;
+</pull_request_linking>`
+  : "";
 
 /** Omit model and effort when the harness manages them dynamically. */
 export function buildRuntimeInstructions(runtime: {
@@ -27,6 +31,9 @@ export function buildRuntimeInstructions(runtime: {
   /** Adds the folder list of a multi-folder thread. */
   readonly runtimePolicy?: Pick<ProviderAdapterV2RuntimePolicy, "cwd" | "workspace"> | undefined;
 }): string {
+  const workspace =
+    runtime.runtimePolicy === undefined ? "" : buildWorkspaceInstructions(runtime.runtimePolicy);
+  if (!T3_EXTRA_AGENT_PROMPTS_ENABLED) return workspace;
   const harness = toSingleLine(runtime.harness);
   const model = toSingleLine(runtime.model ?? "");
   const modelName = toSingleLine(runtime.modelName ?? "");
@@ -38,8 +45,6 @@ export function buildRuntimeInstructions(runtime: {
   const runtimeInfo = `<runtime_info>In case you're asked: you are running in T3 Code through the ${harness} harness${modelInfo}${effortInfo}. No need to mention this otherwise. You can embed images, video, and audio using Markdown image syntax with absolute file paths. Link every other file you cite or produce by its absolute path, as in [http.ts:42](/abs/path/http.ts:42), so the user can open it in T3 Code's files viewer.</runtime_info>`;
   const feedbackLine = AGENT_FEEDBACK_INSTRUCTIONS[runtime.agentFeedback ?? "off"];
   const feedback = feedbackLine ? `\n${feedbackLine}` : "";
-  const workspace =
-    runtime.runtimePolicy === undefined ? "" : buildWorkspaceInstructions(runtime.runtimePolicy);
   const linked =
     runtime.pullRequestLinking === false
       ? runtimeInfo
@@ -82,7 +87,11 @@ export function buildWorkspaceInstructions(
   if (workspace === undefined || workspace.folders.length === 0) return "";
   const head = [
     "<workspace_folders>",
-    "This project spans several folders. Each Git repository has its own history and branches: run Git commands inside the repository you change, and commit each one separately.",
+    ...(T3_EXTRA_AGENT_PROMPTS_ENABLED
+      ? [
+          "This project spans several folders. Each Git repository has its own history and branches: run Git commands inside the repository you change, and commit each one separately.",
+        ]
+      : []),
     ...(runtimePolicy.cwd === null
       ? []
       : [`- Your working directory: ${folderPath(runtimePolicy.cwd)}`]),

@@ -260,6 +260,15 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("AnalyticsService
       }),
   );
 
+  it.effect("requires explicit telemetry opt-in before sending product events", () =>
+    Effect.gen(function* () {
+      const send = (env: { T3CODE_TELEMETRY_ENABLED?: boolean }) =>
+        sendFor(1, respondWithStatus(204), recordTwentyEvents, undefined, env);
+      assert.deepEqual(yield* send({}), []);
+      assert.lengthOf(yield* send({ T3CODE_TELEMETRY_ENABLED: true }), 1);
+    }),
+  );
+
   it.effect("shutdown stops waiting for a telemetry endpoint that never answers", () =>
     Effect.gen(function* () {
       const scope = yield* Scope.make();

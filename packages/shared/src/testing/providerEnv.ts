@@ -25,3 +25,6 @@ if (process.env.T3CODE_TEST_KEEP_PROVIDER_ENV !== "1") {
     }
   }
 }
+
+// Preserve upstream prompt fixtures. Default-off behavior is exercised separately.
+process.env.T3_CODE_EXTRA_INTEGRATIONS ??= "1";

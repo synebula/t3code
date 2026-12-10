@@ -2205,20 +2205,20 @@ export const makeMuseAdapterV2 = Effect.fn("makeMuseAdapterV2")(function* (
               turnInput.runtimePolicy.workspace?.extraRoots ?? [],
               (root) => museCanonicalPath(root).pipe(Effect.flatMap(museWorkspaceRoot)),
             );
+            const runtimeInstructions = buildRuntimeInstructions({
+              agentFeedback: hasT3Mcp ? (turnInput.agentFeedback ?? "off") : "off",
+              harness: "Muse Code",
+              model: session.model ?? undefined,
+              reasoningEffort: effort,
+              runtimePolicy: turnInput.runtimePolicy,
+            });
             const result = yield* request(
               "turn/start",
               {
                 input: [
-                  {
-                    type: "text",
-                    text: buildRuntimeInstructions({
-                      agentFeedback: hasT3Mcp ? (turnInput.agentFeedback ?? "off") : "off",
-                      harness: "Muse Code",
-                      model: session.model ?? undefined,
-                      reasoningEffort: effort,
-                      runtimePolicy: turnInput.runtimePolicy,
-                    }),
-                  },
+                  ...(runtimeInstructions === ""
+                    ? []
+                    : [{ type: "text" as const, text: runtimeInstructions }]),
                   ...parts,
                 ],
                 displayText: turnInput.message.text || "Image attachment",

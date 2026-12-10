@@ -92,9 +92,10 @@ const operationOf = (
   const entry = /^\/api\/experimental\/session\/([^/]+)\/instructions\/entries\/([^/]+)$/.exec(
     path,
   );
-  if (entry !== null && method === "PUT") {
+  if (entry !== null && (method === "PUT" || method === "DELETE")) {
     return {
-      type: "session.instructions.entry.put",
+      type:
+        method === "PUT" ? "session.instructions.entry.put" : "session.instructions.entry.remove",
       input: { sessionID: entry[1], key: entry[2], ...(body as object) },
     };
   }

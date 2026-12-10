@@ -11093,7 +11093,7 @@ export const makeAcpAdapterV2 = Effect.fn("makeAcpAdapterV2")(function* (
               })),
             );
           }
-          if (sendRuntimeInstructions) {
+          if (sendRuntimeInstructions && runtimeInstructions !== "") {
             prompt.push({ type: "text", text: runtimeInstructions });
           }
           return {
